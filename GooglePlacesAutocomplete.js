@@ -20,9 +20,9 @@ import {
   View,
 } from 'react-native';
 
-import { Searchbar, List, TouchableRipple, Divider, MD3LightTheme } from '@jmstechnologiesinc/react-native-paper'
+import { Searchbar, List, TouchableRipple, Divider } from 'react-native-paper'
 
-import { localized, } from '@jmstechnologiesinc/react-native-components'
+import { localized, useAppTheme } from '@jmstechnologiesinc/react-native-components'
 
 const defaultStyles = {
   container: {
@@ -191,6 +191,8 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
     );
   };
 
+  // The product theme (the components' `appTheme`, or the host provider's): the rows' primary colour and the spacing.
+  const theme = useAppTheme();
   const [stateText, setStateText] = useState('');
   const [dataSource, setDataSource] = useState(buildRowsFromResults([]));
   const [listViewDisplayed, setListViewDisplayed] = useState(
@@ -634,7 +636,7 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
             <List.Item
               title={_renderDescription(rowData)}
               titleNumberOfLines={2}
-              left={(props) => <List.Icon icon="crosshairs-gps" color={MD3LightTheme.colors.primary} {...props}  />
+              left={(props) => <List.Icon icon="crosshairs-gps" color={theme.colors.primary} {...props}  />
               }
               onPress={() => _onPress(rowData)}
               
@@ -645,8 +647,8 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
                 <List.Item
                   title={localized("setLocationMap")}
                   titleNumberOfLines={2}
-                  left={(props) => <List.Icon color={MD3LightTheme.colors.primary} icon="map-marker-radius-outline" {...props}  />}
-                  right={(props) => <List.Icon color={MD3LightTheme.colors.primary} icon={"chevron-right"} {...props}  />}
+                  left={(props) => <List.Icon color={theme.colors.primary} icon="map-marker-radius-outline" {...props}  />}
+                  right={(props) => <List.Icon color={theme.colors.primary} icon={"chevron-right"} {...props}  />}
                   onPress={() => props.onCallMapPicker()}
                 />
               </>
@@ -655,7 +657,7 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
         ) : (
           <List.Item 
             title={_renderDescription(rowData)} titleNumberOfLines={2}
-            left={(props) => <List.Icon color={MD3LightTheme.colors.primary} icon="map-marker-outline" {...props}  />}
+            left={(props) => <List.Icon color={theme.colors.primary} icon="map-marker-outline" {...props}  />}
             />
         )}
       </>
@@ -894,10 +896,10 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
                 : _onBlur
             }
             onChangeText={_handleChangeText}
-            onClear={props.onClear}
+            onClearIconPress={props.onClear}
 
             {...userProps}
-            style={{ marginBottom: MD3LightTheme.spacing.x2 }}
+            style={{ marginBottom: theme.spacing.x2 }}
           />
           {_renderRightButton()}
         </View>
