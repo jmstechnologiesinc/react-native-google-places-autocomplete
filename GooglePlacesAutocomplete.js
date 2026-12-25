@@ -319,7 +319,7 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
             // if (_isMounted === true) {
             const details = responseJSON.result;
             _disableRowLoaders();
-            _onBlur();
+            _closeAfterChoice();
 
             setStateText(_renderDescription(rowData));
 
@@ -382,7 +382,7 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
     } else {
       setStateText(_renderDescription(rowData));
 
-      _onBlur();
+      _closeAfterChoice();
       delete rowData.isLoading;
       let predefinedPlace = _getPredefinedPlace(rowData);
 
@@ -758,6 +758,29 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
 
   const _onFocus = () => setListViewDisplayed(true);
 
+  // Choosing a suggestion closes the list. On the web the focus stays in the
+  // field (WAI-ARIA APG Combobox): the chosen row leaves the page, and a focus
+  // left on it would fall to the body. The focus opens the list (_onFocus), so
+  // the list is closed after it. On a phone the field is blurred, which puts
+  // the keyboard away.
+  const _closeAfterChoice = () => {
+    if (Platform.OS !== 'web') {
+      _onBlur();
+      return;
+    }
+    inputRef.current?.focus();
+    if (!props.keepResultsAfterBlur) {
+      setListViewDisplayed(false);
+    }
+  };
+
+  // Typed by the person: the list opens again, the field keeping the focus
+  // after a choice. A text set by the host (setAddressText) does not open it.
+  const _onInputChangeText = (text) => {
+    setListViewDisplayed(true);
+    _handleChangeText(text);
+  };
+
   const _renderPoweredLogo = () => {
     if (!_shouldShowPoweredLogo()) {
       return null;
@@ -895,7 +918,7 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
                 }
                 : _onBlur
             }
-            onChangeText={_handleChangeText}
+            onChangeText={_onInputChangeText}
             onClearIconPress={props.onClear}
 
             {...userProps}
