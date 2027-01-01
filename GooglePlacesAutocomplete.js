@@ -888,8 +888,10 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
   } = props.textInputProps;
 
   // console.log(props.showMapPicker)
+  // The space is between the search bar and its suggestions, so it is there only with them (MD3, styles/spacing: gaps
+  // on the parent container); around the whole input it is the host's.
   return (
-    <View pointerEvents='box-none'>
+    <View pointerEvents='box-none' style={{ gap: theme.spacing.x2 }}>
       {!props.textInputHide && (
         <View
         >
@@ -922,7 +924,6 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
             onClearIconPress={props.onClear}
 
             {...userProps}
-            style={{ marginBottom: theme.spacing.x2 }}
           />
           {_renderRightButton()}
         </View>
