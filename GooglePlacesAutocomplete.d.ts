@@ -379,6 +379,8 @@ interface GooglePlacesAutocompleteProps {
   fetchDetails?: boolean;
   /** filter the reverse geocoding results by types - ['locality', 'administrative_area_level_3'] if you want to display only cities */
   filterReverseGeocodingByTypes?: PlaceType[];
+  /** the suggestions as a menu of the input, in front of the page, with a combobox's keys and roles on the web. By default false. */
+  floatingList?: boolean;
   /** available options for GooglePlacesDetails API: https://developers.google.com/places/web-service/details */
   GooglePlacesDetailsQuery?: Partial<Query> & { fields?: string };
   /** available options for GooglePlacesSearch API: https://developers.google.com/places/web-service/search */
@@ -425,7 +427,7 @@ interface GooglePlacesAutocompleteProps {
   styles?: Partial<Styles> | Object;
   suppressDefaultStyles?: boolean;
   textInputHide?: boolean;
-  /** text input props */
+  /** text input props; `InputComp`, a component to draw in place of Paper's Searchbar */
   textInputProps?: TextInputProps | Object;
   timeout?: number;
 }
