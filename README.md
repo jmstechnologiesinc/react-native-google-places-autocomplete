@@ -229,9 +229,10 @@ _This list is a work in progress. PRs welcome!_
 | debounce                      | number   | debounce the requests (in ms)                                                                                                                                                                                                               | 0                                                                 |                                                            |
 | disableScroll                 | boolean  | disable scroll on the results list                                                                                                                                                                                                          |                                                                   |                                                            |
 | enableHighAccuracyLocation    | boolean  | use GPS or not. If set to true, a GPS position will be requested. If set to false, a WIFI location will be requested. use GPS or not. If set to true, a GPS position will be requested. If set to false, a WIFI location will be requested. | true                                                              |                                                            |
-| enablePoweredByContainer      | boolean  | show "powered by Google" at the bottom of the search results list                                                                                                                                                                           | true                                                              |                                                            |
+| enablePoweredByContainer      | boolean  | show Google's attribution at the bottom of the search results list, which its policies ask for wherever there is no Google map                                                                                                               | true                                                              |                                                            |
 | fetchDetails                  | boolean  | get more place details about the selected option from the Place Details API                                                                                                                                                                 | false                                                             |                                                            |
 | filterReverseGeocodingByTypes | array    | filter the reverse geocoding results by types - ['locality', 'administrative_area_level_3'] if you want to display only cities                                                                                                              |                                                                   |                                                            |
+| floatingList                  | boolean  | the suggestions as a menu of the input, in front of the page (Paper's `Portal`), with a combobox's keys and roles on the web. For a form's field: it draws its own rows, the map picker's included, not `renderRow`                           | false                                                             | true \| false                                              |
 | GooglePlacesDetailsQuery      | object   | "query" object for the Google Place Details API (when you press on a suggestion)                                                                                                                                                            |                                                                   |                                                            |
 | GooglePlacesSearchQuery       | object   | "query" object for the Google Places Nearby API (when you use current location to find nearby places)                                                                                                                                       | `{ rankby: 'distance', type: 'restaurant' }`                      |                                                            |
 | GoogleReverseGeocodingQuery   | object   | "query" object for the Google Geocode API (when you use current location to get the current address)                                                                                                                                        |                                                                   |                                                            |
@@ -264,7 +265,7 @@ _This list is a work in progress. PRs welcome!_
 | styles                        | object   | See styles section below                                                                                                                                                                                                                    |                                                                   |                                                            |
 | suppressDefaultStyles         | boolean  | removes all default styling from the library                                                                                                                                                                                                | false                                                             | true \| false                                              |
 | textInputHide                 | boolean  | Hide the Search input                                                                                                                                                                                                                       | false                                                             | true \| false                                              |
-| textInputProps                | object   | define props for the [textInput](https://reactnative.dev/docs/textinput), or provide a custom input component                                                                                                                               |                                                                   |                                                            |
+| textInputProps                | object   | define props for the [textInput](https://reactnative.dev/docs/textinput), or provide a custom input component (`InputComp`) in place of Paper's `Searchbar`                                                                                 |                                                                   |                                                            |
 | timeout                       | number   | how many ms until the request will timeout                                                                                                                                                                                                  | 20000                                                             |                                                            |
 
 ## Methods
@@ -272,7 +273,7 @@ _This list is a work in progress. PRs welcome!_
 | method name          | type                      | description                                                             |
 | -------------------- | ------------------------- | ----------------------------------------------------------------------- |
 | `getAddressText`     | `() => string`            | return the value of TextInput                                           |
-| `setAddressText`     | `(value: string) => void` | set the value of TextInput                                              |
+| `setAddressText`     | `(value: string) => void` | set the value of TextInput; nobody typed it, so nothing is searched     |
 | `focus`              | `void`                    | makes the TextInput focus                                               |
 | `blur`               | `void`                    | makes the TextInput lose focus                                          |
 | `clear`              | `void`                    | removes all text from the TextInput                                     |
@@ -376,14 +377,15 @@ export default GooglePlacesInput;
     flex: 1,
   },
   poweredContainer: {
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    borderBottomRightRadius: 5,
-    borderBottomLeftRadius: 5,
-    borderColor: '#c8c7cc',
-    borderTopWidth: 0.5,
+    alignItems: 'flex-end',
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 10,
   },
-  powered: {},
+  powered: {
+    width: 98,
+    height: 18,
+  },
   listView: {},
   row: {
     backgroundColor: '#FFFFFF',

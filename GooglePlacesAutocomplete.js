@@ -4,8 +4,10 @@ import PropTypes from 'prop-types';
 import Qs from 'qs';
 import React, {
   forwardRef,
+  useCallback,
   useMemo,
   useEffect,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -23,6 +25,8 @@ import {
 import { Searchbar, List, TouchableRipple, Divider } from 'react-native-paper'
 
 import { localized, useAppTheme } from '@jmstechnologiesinc/react-native-components'
+
+import SuggestionMenu, { optionIdOf } from './SuggestionMenu';
 
 const defaultStyles = {
   container: {
@@ -42,12 +46,6 @@ const defaultStyles = {
     marginBottom: 5,
   },
   listView: {},
-  row: {
-    backgroundColor: '#FFFFFF',
-    padding: 13,
-    minHeight: 44,
-    flexDirection: 'row',
-  },
   loader: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -58,16 +56,29 @@ const defaultStyles = {
     height: 0.5,
     backgroundColor: '#c8c7cc',
   },
+  // Whose the suggestions are: Google's own logo, as it gives it, 16 to 19 dp high, with 10 dp clear around it and 5
+  // under it (Places API › Policies › Google Maps attribution requirements).
   poweredContainer: {
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    borderBottomRightRadius: 5,
-    borderBottomLeftRadius: 5,
-    borderColor: '#c8c7cc',
-    borderTopWidth: 0.5,
+    alignItems: 'flex-end',
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 10,
   },
-  powered: {},
+  powered: {
+    width: 98,
+    height: 18,
+  },
 };
+
+// Google's 4x files under a name with no scale, drawn at the 1x size (`defaultStyles.powered`): it gives no 3x, and an
+// iOS bundle leaves a 4x out, so an iPhone would stretch the 2x.
+const GOOGLE_MAPS_LOGO = {
+  onLight: require('./images/google_maps_logo_gray.png'),
+  onDark: require('./images/google_maps_logo_white.png'),
+};
+
+// The floating list's way to the map (`showMapPicker`): an action, no place of `dataSource`.
+const MAP_PICKER_ROW = Object.freeze({ id: 'map-picker' });
 
 // Places API (New) Autocomplete: answers browsers directly (CORS), so the web
 // needs no proxy, and the same request serves every platform.
@@ -127,8 +138,11 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
   // the defaults manually to keep optional props (e.g. `styles`) defined.
   const props = { ...GooglePlacesAutocomplete.defaultProps, ...propsIn };
 
-  let _results = [];
-  let _requests = [];
+  // The requests on their way and the last results outlive a render: the host renders again on every letter (it drops
+  // its place), and a list made anew each time had nothing left to abort, so an older answer arriving late took the
+  // place of the newer one.
+  const requestsRef = useRef([]);
+  const resultsRef = useRef([]);
 
   const hasNavigator = () => {
     if (navigator?.geolocation) {
@@ -203,26 +217,29 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
   const inputRef = useRef();
   const sessionTokenRef = useRef(newSessionToken());
 
-  useEffect(() => {
-    // This will load the default value's search results after the view has
-    // been rendered
-    _handleChangeText(stateText);
-    return () => {
-      _abortRequests();
-    };
+  // The floating list (`floatingList`): what it hangs from, its id and the row the arrow keys are on.
+  const anchorRef = useRef(null);
+  const listId = `places-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const _closeList = useCallback(() => setListViewDisplayed(false), []);
+
+  useEffect(
+    () => () => _stopAsking(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    [],
+  );
   useEffect(() => {
     // Update dataSource if props.predefinedPlaces changed
     setDataSource(buildRowsFromResults([]));
   }, [props.predefinedPlaces]);
+  useEffect(() => {
+    // Other rows, or the list closed: no row is the active one.
+    setActiveIndex(-1);
+  }, [dataSource, listViewDisplayed]);
 
   useImperativeHandle(ref, () => ({
-    // setAddressText: (address) => {
-    //   setStateText(address);
-    // },
     setAddressText: (address) => {
-      _handleChangeText(address);
+      _showText(address);
     },
     getAddressText: () => stateText,
     blur: () => inputRef.current.blur(),
@@ -236,8 +253,23 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
     url === 'https://maps.googleapis.com/maps/api';
 
   const _abortRequests = () => {
-    _requests.map((i) => i.abort());
-    _requests = [];
+    requestsRef.current.forEach((request) => request.abort());
+    requestsRef.current = [];
+  };
+
+  // Neither the letter still waiting to be asked nor a request on its way answers any more.
+  const _stopAsking = () => {
+    debounceData.cancel();
+    _abortRequests();
+  };
+
+  // A text nobody typed: a place chosen, or one the host shows. It is no search, so nothing is asked and the last
+  // search's suggestions go.
+  const _showText = (text) => {
+    _stopAsking();
+    resultsRef.current = [];
+    setStateText(text);
+    setDataSource(buildRowsFromResults([]));
   };
 
   // The autocomplete (Places API (New)) answers browsers directly, so every
@@ -306,7 +338,7 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
 
       // fetch details
       const request = new XMLHttpRequest();
-      _requests.push(request);
+      requestsRef.current.push(request);
       request.timeout = props.timeout;
       request.ontimeout = props.onTimeout;
       request.onreadystatechange = () => {
@@ -380,7 +412,7 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
       delete rowData.isLoading;
       getCurrentLocation();
     } else {
-      setStateText(_renderDescription(rowData));
+      _showText(_renderDescription(rowData));
 
       _closeAfterChoice();
       delete rowData.isLoading;
@@ -393,7 +425,7 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
   };
 
   const _enableRowLoader = (rowData) => {
-    let rows = buildRowsFromResults(_results);
+    let rows = buildRowsFromResults(resultsRef.current);
     for (let i = 0; i < rows.length; i++) {
       if (
         rows[i].place_id === rowData.place_id ||
@@ -409,13 +441,13 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
 
   const _disableRowLoaders = () => {
     // if (_isMounted === true) {
-    for (let i = 0; i < _results.length; i++) {
-      if (_results[i].isLoading === true) {
-        _results[i].isLoading = false;
+    for (let i = 0; i < resultsRef.current.length; i++) {
+      if (resultsRef.current[i].isLoading === true) {
+        resultsRef.current[i].isLoading = false;
       }
     }
 
-    setDataSource(buildRowsFromResults(_results));
+    setDataSource(buildRowsFromResults(resultsRef.current));
     // }
   };
 
@@ -464,7 +496,7 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
       longitude !== null
     ) {
       const request = new XMLHttpRequest();
-      _requests.push(request);
+      requestsRef.current.push(request);
       request.timeout = props.timeout;
       request.ontimeout = props.onTimeout;
       request.onreadystatechange = () => {
@@ -533,7 +565,7 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
 
       request.send();
     } else {
-      _results = [];
+      resultsRef.current = [];
       setDataSource(buildRowsFromResults([]));
     }
   };
@@ -542,7 +574,7 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
     _abortRequests();
     if (supportedPlatform() && text && text.length >= props.minLength) {
       const request = new XMLHttpRequest();
-      _requests.push(request);
+      requestsRef.current.push(request);
       request.timeout = props.timeout;
       request.ontimeout = props.onTimeout;
       request.onreadystatechange = () => {
@@ -566,7 +598,7 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
               ? _filterResultsByTypes(predictions, props.filterReverseGeocodingByTypes)
               : predictions;
 
-          _results = results;
+          resultsRef.current = results;
           setDataSource(buildRowsFromResults(results));
           // }
         } else if (request.status !== 0) {
@@ -594,23 +626,23 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
 
       request.send(JSON.stringify(autocompleteBodyOf(text, props.query, sessionTokenRef.current)));
     } else {
-      _results = [];
+      resultsRef.current = [];
       setDataSource(buildRowsFromResults([]));
     }
   };
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const debounceData = useMemo(() => debounce(_request, props.debounce), [
-    props.query,
-  ]);
-
-  const _onChangeText = (text) => {
-    setStateText(text);
-    debounceData(text);
-  };
+  // One debounced function for the input's whole life, asking with the last render's props: one made anew with every
+  // `query` (an object the host writes in its render) left the earlier ones waiting on their own.
+  const requestRef = useRef(_request);
+  requestRef.current = _request;
+  const debounceData = useMemo(
+    () => debounce((text) => requestRef.current(text), props.debounce),
+    [props.debounce],
+  );
 
   const _handleChangeText = (text) => {
-    _onChangeText(text);
+    setStateText(text);
+    debounceData(text);
 
     const onChangeText = props?.textInputProps?.onChangeText;
 
@@ -787,20 +819,14 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
     }
 
     return (
-      <View
-        style={[
-          props.suppressDefaultStyles ? {} : defaultStyles.row,
-          defaultStyles.poweredContainer,
-          props.styles.poweredContainer,
-        ]}
-      >
+      <View style={[defaultStyles.poweredContainer, props.styles.poweredContainer]}>
         <Image
-          style={[
-            props.suppressDefaultStyles ? {} : defaultStyles.powered,
-            props.styles.powered,
-          ]}
+          accessible
+          accessibilityRole='image'
+          accessibilityLabel='Google Maps'
           resizeMode='contain'
-          source={require('./images/powered_by_google_on_white.png')}
+          source={theme.dark ? GOOGLE_MAPS_LOGO.onDark : GOOGLE_MAPS_LOGO.onLight}
+          style={[defaultStyles.powered, props.styles.powered]}
         />
       </View>
     );
@@ -837,12 +863,12 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
     }
   };
 
-  const _getFlatList = () => {
-    // Stable keys let FlatList reuse rows instead of re-mounting every item on
-    // each render (a perf anti-pattern with random keys).
-    const keyGenerator = (item, index) =>
-      item.place_id ?? item.id ?? `${item.description ?? 'row'}-${index}`;
+  // Stable keys let FlatList reuse rows instead of re-mounting every item on
+  // each render (a perf anti-pattern with random keys).
+  const keyGenerator = (item, index) =>
+    item.place_id ?? item.id ?? `${item.description ?? 'row'}-${index}`;
 
+  const _getFlatList = () => {
     if (
       supportedPlatform() &&
       (stateText !== '' ||
@@ -870,6 +896,7 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
             props.renderHeaderComponent &&
             props.renderHeaderComponent(stateText)
           }
+          ListFooterComponent={_renderPoweredLogo()}
           {...props}
         />
       );
@@ -882,27 +909,103 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
     onFocus,
     onBlur,
     onChangeText, // destructuring here stops this being set after onChangeText={_handleChangeText}
+    onKeyPress,
     clearButtonMode,
     InputComp,
     ...userProps
   } = props.textInputProps;
 
-  // console.log(props.showMapPicker)
+  const isMenuOpen =
+    props.floatingList && listViewDisplayed === true && dataSource.length > 0;
+
+  // The floating list's rows: the places and, after the device's own, the way to the map, as the list in the page
+  // draws them (`_renderRowData`).
+  const menuRows = useMemo(
+    () =>
+      dataSource.flatMap((row) =>
+        props.showMapPicker && row.isPredefinedPlace ? [row, MAP_PICKER_ROW] : [row],
+      ),
+    [dataSource, props.showMapPicker],
+  );
+  const _onMenuSelect = (row) => {
+    if (row !== MAP_PICKER_ROW) {
+      _onPress(row);
+      return;
+    }
+    _closeList();
+    props.onCallMapPicker();
+  };
+  const _menuIconOf = (row) => {
+    if (row === MAP_PICKER_ROW) return 'map-marker-radius-outline';
+    return row.isPredefinedPlace ? 'crosshairs-gps' : 'map-marker-outline';
+  };
+
+  // The keys of a combobox's input (WAI-ARIA APG, Combobox › Keyboard Interaction): the arrows go over the rows while
+  // the focus stays in the input, Enter takes the active one and Escape closes the list, leaving the text. Only the
+  // web reports these keys.
+  const _onComboboxKeyPress = (event) => {
+    onKeyPress?.(event);
+    const { key, isComposing } = event.nativeEvent;
+    if (isComposing) return;
+
+    const step = { ArrowDown: 1, ArrowUp: -1 }[key];
+    if (step && menuRows.length > 0) {
+      event.preventDefault();
+      if (!isMenuOpen) {
+        setListViewDisplayed(true);
+        return;
+      }
+      const from = activeIndex < 0 && step < 0 ? 0 : activeIndex;
+      setActiveIndex((from + step + menuRows.length) % menuRows.length);
+    } else if (key === 'Enter' && isMenuOpen && activeIndex >= 0) {
+      event.preventDefault();
+      _onMenuSelect(menuRows[activeIndex]);
+    } else if (key === 'Escape' && isMenuOpen) {
+      event.preventDefault();
+      _closeList();
+    }
+  };
+
+  const comboboxProps = props.floatingList
+    ? {
+        onKeyPress: _onComboboxKeyPress,
+        'aria-expanded': isMenuOpen,
+        ...(Platform.OS === 'web' && {
+          role: 'combobox',
+          'aria-autocomplete': 'list',
+          'aria-controls': isMenuOpen ? listId : undefined,
+          'aria-activedescendant':
+            isMenuOpen && activeIndex >= 0 ? optionIdOf(listId, activeIndex) : undefined,
+        }),
+      }
+    : { onKeyPress };
+
+  // The host's own input (`textInputProps.InputComp`), or Paper's search bar with what only it takes.
+  const Input = InputComp || Searchbar;
+  const searchbarProps = InputComp
+    ? null
+    : {
+        icon: props.icon,
+        inputStyle: { textAlign: 'auto' },
+        onClearIconPress: props.onClear,
+      };
+
   // The space is between the search bar and its suggestions, so it is there only with them (MD3, styles/spacing: gaps
   // on the parent container); around the whole input it is the host's.
   return (
     <View pointerEvents='box-none' style={{ gap: theme.spacing.x2 }}>
       {!props.textInputHide && (
         <View
+          ref={anchorRef}
+          collapsable={false}
+          // On a phone, a scroll that starts on the field itself takes it away from its list.
+          onTouchMove={isMenuOpen && Platform.OS !== 'web' ? _closeList : undefined}
         >
           {_renderLeftButton()}
-          <Searchbar
+          <Input
             ref={inputRef}
             value={stateText}
-            icon={props.icon}
-            inputStyle={{
-              textAlign: "auto",
-            }}
+            {...searchbarProps}
             placeholder={props.placeholder}
             onFocus={
               onFocus
@@ -921,14 +1024,32 @@ export const GooglePlacesAutocomplete = forwardRef((propsIn, ref) => {
                 : _onBlur
             }
             onChangeText={_onInputChangeText}
-            onClearIconPress={props.onClear}
-
+            {...comboboxProps}
             {...userProps}
           />
           {_renderRightButton()}
         </View>
       )}
-      {_getFlatList()}
+      {props.floatingList ? null : _getFlatList()}
+      {isMenuOpen ? (
+        <SuggestionMenu
+          anchorRef={anchorRef}
+          listId={listId}
+          label={userProps.accessibilityLabel ?? userProps.label}
+          rows={menuRows}
+          activeIndex={activeIndex}
+          titleOf={(row) => (row === MAP_PICKER_ROW ? localized('setLocationMap') : _renderDescription(row))}
+          iconOf={_menuIconOf}
+          // It opens another screen, and says so as in the list in the page.
+          trailingIconOf={(row) => (row === MAP_PICKER_ROW ? 'chevron-right' : null)}
+          keyExtractor={keyGenerator}
+          keyboardShouldPersistTaps={props.keyboardShouldPersistTaps}
+          onSelect={_onMenuSelect}
+          onDismiss={_closeList}
+          footer={_renderPoweredLogo()}
+          theme={theme}
+        />
+      ) : null}
       {props.children}
     </View>
   );
@@ -947,6 +1068,7 @@ GooglePlacesAutocomplete.propTypes = {
   enablePoweredByContainer: PropTypes.bool,
   fetchDetails: PropTypes.bool,
   filterReverseGeocodingByTypes: PropTypes.array,
+  floatingList: PropTypes.bool,
   GooglePlacesDetailsQuery: PropTypes.object,
   GooglePlacesSearchQuery: PropTypes.object,
   GoogleReverseGeocodingQuery: PropTypes.object,
@@ -1003,6 +1125,7 @@ GooglePlacesAutocomplete.defaultProps = {
   enablePoweredByContainer: true,
   fetchDetails: false,
   filterReverseGeocodingByTypes: [],
+  floatingList: false,
   GooglePlacesDetailsQuery: {},
   GooglePlacesSearchQuery: {
     rankby: 'distance',
